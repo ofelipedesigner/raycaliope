@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ray Caliope — Videomaker &amp; Storymaker</title>
+<meta name="description" content="Solicite um orçamento com Ray Caliope, videomaker e storymaker. Captação e edição para o seu evento.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@1,500;1,600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<link rel="icon" href="assets/logo-taupe.png">
+</head>
+<body>
+
+<!-- ============ FORMULÁRIO PÚBLICO ============ -->
+<div id="view-form">
+  <header class="topbar">
+    <img src="assets/logo-light.png" alt="Ray Caliope">
+    <nav class="links">
+      <a href="#formulario">Solicitar orçamento</a>
+      <a href="https://www.instagram.com/raystorymakerr/" target="_blank" rel="noopener">Instagram</a>
+      <a class="area" href="#" id="link-area-ray">Área da Ray</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <p class="eyebrow" style="color:#B4A18A">Videomaker &amp; Storymaker</p>
+    <h1>Seu evento com olhar de <span class="serif">cinema</span></h1>
+    <p>Conte o que você precisa e receba uma proposta. Captação e edição com direção criativa, no seu evento, em tempo real.</p>
+  </section>
+
+  <main class="wrap" id="formulario">
+    <div class="card">
+      <div class="steps" id="steps">
+        <div class="step active" data-step="1">01 · Serviço</div>
+        <div class="step" data-step="2">02 · Evento</div>
+        <div class="step" data-step="3">03 · Detalhes</div>
+        <div class="step" data-step="4">04 · Proposta</div>
+      </div>
+      <div id="step-body"></div>
+      <div id="form-msg"></div>
+    </div>
+  </main>
+
+  <footer class="site">
+    <div>Ray Caliope — Videomaker &amp; Storymaker</div>
+    <div class="ig"><a href="https://www.instagram.com/raystorymakerr/" target="_blank" rel="noopener">@raystorymakerr</a> · WhatsApp (85) 99128-7756</div>
+  </footer>
+</div>
+
+<!-- ============ LOGIN ============ -->
+<div id="view-login" class="hidden">
+  <div class="login-wrap">
+    <div class="login-card">
+      <img src="assets/logo-taupe.png" alt="Ray Caliope">
+      <h2>Área da Ray</h2>
+      <p class="muted small">Acesso restrito. Entre com o e-mail e a senha cadastrados no Supabase.</p>
+      <form id="login-form">
+        <div class="field"><label for="login-email">E-mail</label><input id="login-email" type="email" required autocomplete="email"></div>
+        <div class="field"><label for="login-pass">Senha</label><input id="login-pass" type="password" required autocomplete="current-password"></div>
+        <button class="btn" type="submit">Entrar no painel</button>
+      </form>
+      <div id="login-msg" style="margin-top:14px"></div>
+      <p style="margin-top:18px"><a href="#" id="back-to-form" class="muted small">← Voltar ao formulário</a></p>
+    </div>
+  </div>
+</div>
+
+<!-- ============ PAINEL ============ -->
+<div id="view-panel" class="hidden">
+  <div class="panel">
+    <aside class="sidebar">
+      <img src="assets/logo-light.png" alt="Ray Caliope">
+      <button data-view="inicio" class="active">Início</button>
+      <button data-view="solicitacoes">Solicitações <span id="badge-novas" class="tag" style="margin-left:auto"></span></button>
+      <button data-view="calendario">Calendário</button>
+      <button data-view="manual">Cadastro manual</button>
+      <button data-view="ajustes">Ajustes</button>
+      <div class="spacer"></div>
+      <div class="who" id="panel-user"></div>
+      <button id="btn-sair">Sair</button>
+    </aside>
+    <main class="main" id="panel-body"></main>
+  </div>
+</div>
+
+<!-- ============ POPUP DO CLIENTE ============ -->
+<div id="modal-back" class="modal-back hidden">
+  <div class="modal" id="modal-body"></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
