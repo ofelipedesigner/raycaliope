@@ -288,7 +288,35 @@
   }
 
   /* ================= PAINEL ================= */
-  var P = { user: null, view: 'inicio', propostas: [], clientes: [], agendamentos: [], bloqueadas: [], convites: [], pagamentos: [], calMonth: new Date() };
+  var P = { user: null, view: 'inicio', propostas: [], clientes: [], agendamentos: [], bloqueadas: [], convites: [], pagamentos: [], calMonth: new Date(), cliFilter: 'todos', cliQuery: '' };
+
+  // Página de clientes: junta propostas + cadastro manual e calcula a situação
+  // de pagamento de cada um a partir da tabela pagamentos.
+  function payStatusFor(kind, id, x) {
+    var pay = null;
+    for (var i = 0; i < P.pagamentos.length; i++) {
+      var pg = P.pagamentos[i];
+      if ((kind === 'proposta' && pg.proposta_id === id) || (kind === 'cliente' && pg.cliente_id === id)) { pay = pg; break; }
+    }
+    if (!pay || !Number(pay.total)) return { key: 'sem_pagamento', label: 'Sem pagamento', pendente: 0, total: 0, pago: 0 };
+    var pendente = Math.max(0, Number(pay.total) - Number(pay.pago || 0));
+    if (pendente <= 0) return { key: 'completo', label: 'Pagamento completo', pendente: 0, total: Number(pay.total), pago: Number(pay.pago || 0) };
+    return { key: 'pendente', label: 'Pendente ' + brl(pendente), pendente: pendente, total: Number(pay.total), pago: Number(pay.pago || 0) };
+  }
+  function isAtivo(x) { return x.status !== 'concluida' && x.status !== 'cancelada'; }
+  function matchCliFilter(x, filtro, q) {
+    if (q) {
+      var hay = ((x.nome || '') + ' ' + (x.telefone || '') + ' ' + (x.whatsapp || '') + ' ' + (x.tipo_evento || '')).toLowerCase();
+      if (hay.indexOf(q.toLowerCase()) === -1) return false;
+    }
+    if (filtro === 'todos') return true;
+    if (filtro === 'ativos') return x._ativo;
+    if (filtro === 'inativos') return !x._ativo;
+    if (filtro === 'pendente' || filtro === 'completo' || filtro === 'sem_pagamento') return x._pay.key === filtro;
+    if (filtro === 'videomaker' || filtro === 'storymaker') return x.servico === filtro;
+    if (filtro === 'a_combinar') return !x.data_evento || x.status === 'a_combinar';
+    return true;
+  }
 
   async function enterPanel(user) {
     P.user = user;
@@ -398,6 +426,51 @@
       $('#q-busca').addEventListener('input', drawList);
       $('#q-status').addEventListener('change', drawList);
       drawList();
+    }
+
+    if (P.view === 'clientes') {
+      var todos = P.propostas.map(function (x) { var c = Object.assign({ _kind: 'proposta' }, x); c._pay = payStatusFor('proposta', x.id, x); c._ativo = isAtivo(x); return c; })
+        .concat(P.clientes.map(function (x) { var c = Object.assign({ _kind: 'cliente' }, x); c._pay = payStatusFor('cliente', x.id, x); c._ativo = isAtivo(x); return c; }));
+      var filtros = [
+        { key: 'todos', label: 'Todos' },
+        { key: 'ativos', label: 'Ativos' },
+        { key: 'inativos', label: 'Inativos' },
+        { key: 'pendente', label: 'Pag. pendentes' },
+        { key: 'completo', label: 'Pag. completos' },
+        { key: 'sem_pagamento', label: 'Sem pagamento' },
+        { key: 'videomaker', label: 'Videomaker' },
+        { key: 'storymaker', label: 'Storymaker' },
+        { key: 'a_combinar', label: 'Data a combinar' }
+      ];
+      var counts = {};
+      filtros.forEach(function (f) {
+        counts[f.key] = todos.filter(function (x) { return matchCliFilter(x, f.key, ''); }).length;
+      });
+      body.innerHTML = '<h1>Clientes cadastrados</h1><p class="sub">Todos os clientes — do formulário e do cadastro manual. Clique em um cliente para abrir o painel dele.</p>' +
+        '<div style="margin-bottom:14px"><input id="cli-busca" type="search" placeholder="Buscar por nome, telefone ou evento…" value="' + esc(P.cliQuery) + '"></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px">' +
+        filtros.map(function (f) {
+          return '<button class="btn small ' + (P.cliFilter === f.key ? '' : 'ghost') + '" data-filtro="' + f.key + '">' + f.label + ' (' + counts[f.key] + ')</button>';
+        }).join('') + '</div><div id="cli-list"></div>';
+      var drawCli = function () {
+        var list = todos.filter(function (x) { return matchCliFilter(x, P.cliFilter, P.cliQuery); });
+        $('#cli-list').innerHTML = list.length ? list.map(function (x) {
+          var payTag = x._pay.key === 'completo'
+            ? '<span class="tag confirmada">Pago ✓</span>'
+            : x._pay.key === 'pendente'
+              ? '<span class="tag a_combinar">' + esc(x._pay.label) + '</span>'
+              : '<span class="tag">Sem pagamento</span>';
+          return '<div class="list-item" data-kind="' + x._kind + '" data-id="' + x.id + '"><div class="top"><div><h3>' + esc(x.nome) + '</h3><p class="muted small">' + esc(x.servico || '') + ' · ' + esc(x.tipo_evento || '') + ' · ' + fmtDate(x.data_evento) + '</p><p class="small">' + esc(x.telefone || x.whatsapp || '') + '</p></div><div style="text-align:right"><span class="tag ' + esc(x.status || '') + '">' + esc(x.status || '') + '</span><div style="margin-top:6px">' + payTag + '</div></div></div></div>';
+        }).join('') : '<p class="muted">Nenhum cliente com esse filtro.</p>';
+        $$('.list-item', $('#cli-list')).forEach(function (el) {
+          el.addEventListener('click', function () { openClient(el.dataset.kind, el.dataset.id); });
+        });
+      };
+      $('#cli-busca').addEventListener('input', function () { P.cliQuery = $('#cli-busca').value; drawCli(); });
+      $$('[data-filtro]', body).forEach(function (b) {
+        b.addEventListener('click', function () { P.cliFilter = b.dataset.filtro; renderPanel(); });
+      });
+      drawCli();
     }
 
     if (P.view === 'calendario') {
