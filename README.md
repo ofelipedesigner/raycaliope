@@ -34,6 +34,56 @@ CRM para Ray Caliope, videomaker e storymaker.
   é a chave anon (publicável); a segurança é o Row Level Security. Nunca
   commite a chave `service_role`.
 
+## Segurança
+
+- **Acesso por papel (admin vs equipe):** a Ray é admin; outras pessoas
+  entram por convite (Ajustes > Equipe) com papel `equipe`. O painel exige
+  login (Supabase Auth); o formulário público não vê dados de clientes.
+- **Criação de proposta só via RPC:** o formulário chama
+  `criar_proposta(...)` — o cliente anônimo não faz `insert` em `propostas`
+  e não lê `agendamentos`. A RPC fixa o valor do pacote no servidor
+  (4 vídeos = R$ 800, 8 = R$ 1.200, 12 = R$ 1.500), força `status='nova'`,
+  exige `p_consentimento=true` e limita a **5 envios por hora por contato**.
+  A checagem de disponibilidade usa a RPC `dias_bloqueados()`.
+- **CSP:** `index.html` tem uma meta `Content-Security-Policy` que só
+  permite scripts próprios + `cdn.jsdelivr.net` (Supabase JS), estilos do
+  Google Fonts e conexão com o projeto Supabase
+  (`https://` e `wss://`). `frame-ancestors 'none'`, `base-uri 'self'`,
+  `form-action 'self'`. Não há `unsafe-inline` em scripts (o único
+  `onclick` inline foi removido). `style-src` mantém `'unsafe-inline'`
+  porque o painel gera HTML com `style="..."` — uma migração futura para
+  classes CSS permitiria remover.
+- **Consentimento (LGPD):** o passo 4 do formulário tem a caixa obrigatória
+  "Concordo com o uso dos meus dados para orçamento". Sem ela marcada o
+  envio é bloqueado no navegador e a RPC rejeita sem `p_consentimento=true`.
+- **Excluir / anonimizar cliente (LGPD):** no painel do cliente (cadastros
+  em Clientes), o botão "Excluir / anonimizar cliente" pede confirmação em
+  dois cliques e chama a RPC `anonimizar_cliente(p_cliente_id)`, que apaga
+  os dados pessoais e os pagamentos vinculados. É permanente e não dá para
+  desfazer. Propostas avulsas do formulário, sem cadastro vinculado, ainda
+  não têm anonimização pela RPC.
+- **Anti-spam (navegador):** botão de envio desabilitado durante o envio,
+  bloqueio de duplo envio, mínimo de 60 segundos entre envios do mesmo
+  navegador (localStorage) e campo honeypot invisível que descarta o envio
+  se preenchido. O limite de verdade é o do servidor (5/hora por contato).
+- **XSS:** todos os dados de clientes renderizados no painel e no resumo da
+  proposta passam por `esc()` (ou `textContent`); URLs de playlist só viram
+  link se começarem com `http(s)://`; cores do calendário são validadas
+  como hexadecimal.
+
+### Pendências
+
+- **MFA para a Ray:** ativar a autenticação em dois fatores na conta dela
+  no Supabase Auth (ainda não configurado).
+- **Conta Auth da Ray:** criar/confirmar a conta da Ray no Supabase Auth
+  (Authentication > Users) — ver "Acesso ao painel" acima.
+- **SMTP próprio:** configurar em Supabase → Settings → Auth → SMTP para
+  não depender do limite de e-mails gratuitos (convites e recuperação de
+  senha).
+- **CAPTCHA:** ainda pendente — precisa das chaves do dono (Supabase Auth
+  CAPTCHA / Turnstile) para ligar a proteção no formulário público; até lá,
+  valem o honeypot, o intervalo de 60 s e o limite de 5/hora da RPC.
+
 ## Publicar
 
 O deploy é automático pelo GitHub Actions (`.github/workflows/pages.yml`).
