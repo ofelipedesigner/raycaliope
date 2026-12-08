@@ -18,6 +18,10 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // Cor vinda do banco só pode ser hexadecimal: nada de injeção em style="...".
+  function safeColor(c) { var s = String(c || ''); return /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(s) ? s : '#B4A18A'; }
+  // URL vinda do cliente só vira link se for http(s): bloqueia "javascript:".
+  function safeHttpUrl(u) { var s = String(u || '').trim(); return /^https?:\/\//i.test(s) ? s : null; }
   function brl(n) { return 'R$ ' + Number(n || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function fmtDate(d) { if (!d) return 'A combinar'; var p = String(d).split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : d; }
   // Data local (não UTC): toISOString() erra o dia à noite no Brasil (UTC-3).
@@ -33,13 +37,13 @@
   // dados em F.data, tudo que o cliente digitou sumia ao avançar/voltar e o
   // envio falhava (nome vazio). Agora cada campo é salvo antes de trocar de
   // passo e pré-preenchido ao voltar.
-  var F = { step: 1, servico: null, pacote: null, dataDisponivel: true, aCombinar: false, data: {} };
+  var F = { step: 1, servico: null, pacote: null, dataDisponivel: true, aCombinar: false, consentimento: false, enviando: false, data: {} };
   var stepBody = $('#step-body');
-  var FORM_FIELDS = { nome: 'f-nome', wpp: 'f-wpp', email: 'f-email', tipo: 'f-tipo', data: 'f-data', hora: 'f-hora', horas: 'f-horas', local: 'f-local', ambiente: 'f-ambiente', formato: 'f-formato', musica: 'f-musica', playlist: 'f-playlist', tema: 'f-tema', roteiro: 'f-roteiro', qtd: 'f-qtd', prazo: 'f-prazo', brutos: 'f-brutos', estilo: 'f-estilo', audio: 'f-audio', wifi: 'f-wifi', insta: 'f-insta', obs: 'f-obs' };
+  var FORM_FIELDS = { nome: 'f-nome', wpp: 'f-wpp', email: 'f-email', tipo: 'f-tipo', data: 'f-data', hora: 'f-hora', horas: 'f-horas', local: 'f-local', ambiente: 'f-ambiente', formato: 'f-formato', musica: 'f-musica', playlist: 'f-playlist', tema: 'f-tema', roteiro: 'f-roteiro', qtd: 'f-qtd', prazo: 'f-prazo', brutos: 'f-brutos', estilo: 'f-estilo', audio: 'f-audio', wifi: 'f-wifi', insta: 'f-insta', obs: 'f-obs', hp: 'f-honeypot' };
   function saveForm() { Object.keys(FORM_FIELDS).forEach(function (k) { var el = $('#' + FORM_FIELDS[k]); if (el) F.data[k] = el.value.trim(); }); }
   function sel(id, options, current, placeholder) {
     var h = '<select id="' + id + '">';
-    if (placeholder) h += '<option value="">' + placeholder + '</option>';
+    if (placeholder) h += '<option value="">' + esc(placeholder) + '</option>';
     options.forEach(function (o) { var v = typeof o === 'string' ? o : o.value; var l = typeof o === 'string' ? o : o.label; h += '<option value="' + esc(v) + '"' + (current === v ? ' selected' : '') + '>' + esc(l) + '</option>'; });
     return h + '</select>';
   }
@@ -56,7 +60,7 @@
   }
 
   function field(label, inner, id) { return '<div class="field"><label for="' + id + '">' + label + '</label>' + inner + '</div>'; }
-  function input(id, type, ph, val, req) { return '<input id="' + id + '" type="' + (type || 'text') + '" placeholder="' + (ph || '') + '" value="' + esc(val || '') + '"' + (req ? ' required' : '') + '>'; }
+  function input(id, type, ph, val, req) { return '<input id="' + id + '" type="' + (type || 'text') + '" placeholder="' + esc(ph || '') + '" value="' + esc(val || '') + '"' + (req ? ' required' : '') + '>'; }
   function val(id) { var el = $('#' + id); return el ? el.value.trim() : ''; }
 
   function renderStep() {
@@ -90,6 +94,9 @@
         field('Ambiente', sel('f-ambiente', ['Interno', 'Externo', 'Interno e externo'], d.ambiente || '', 'Selecione…'), 'f-ambiente') +
         field('Formato dos vídeos', sel('f-formato', ['Vertical 9:16 (Reels / TikTok)', 'Horizontal 16:9', 'Ambos'], d.formato || '', 'Selecione…'), 'f-formato') +
         '<div id="disp-msg"></div>' +
+        // Honeypot anti-spam: campo invisível para humanos; robô que preenche
+        // tem o envio descartado (ver sendProposta). Nunca peça para preencher.
+        '<div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden"><label for="f-honeypot">Site</label><input id="f-honeypot" name="website" type="text" autocomplete="off" tabindex="-1"></div>' +
         '<div class="navrow"><button class="btn ghost" id="back1">← Voltar</button><button class="btn" id="to-step3">Continuar →</button></div>';
       $('#back1').addEventListener('click', function () { setStep(1); });
       $('#f-data').addEventListener('change', checkDate);
@@ -163,82 +170,137 @@
       if (F.servico === 'storymaker') {
         html += '<div class="alert" style="margin-top:18px">Storymaker tem orçamento direto com a Ray. Ao enviar, você também pode falar com ela no WhatsApp com a mensagem do pedido já pronta.</div>';
       }
+      // LGPD: consentimento explícito antes do envio. Sem ele, o botão de
+      // envio é bloqueado em sendProposta e a RPC rejeita (p_consentimento).
+      html += '<label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink);margin-top:18px"><input type="checkbox" id="f-consent" style="width:auto;margin-top:3px;flex-shrink:0"' + (F.consentimento ? ' checked' : '') + '> Concordo com o uso dos meus dados para orçamento</label>';
       html += '<div class="navrow"><button class="btn ghost" id="back3">← Voltar</button>' +
         '<button class="btn" id="send-proposta">' + (F.servico === 'storymaker' ? 'Enviar e falar no WhatsApp' : 'Enviar proposta') + '</button></div>';
       stepBody.innerHTML = html;
+      var consentBox = $('#f-consent');
+      if (consentBox) consentBox.addEventListener('change', function () { F.consentimento = consentBox.checked; });
       $('#back3').addEventListener('click', function () { setStep(3); });
       $('#send-proposta').addEventListener('click', sendProposta);
     }
   }
 
-  /* Data indisponível: bloqueada pela Ray OU já com evento confirmado.
-     Quando a Ray marca "Sem vaga" no calendário, a data some para o cliente. */
+  /* Data indisponível: a RPC dias_bloqueados() devolve as datas sem vaga
+     (bloqueadas pela Ray + dias lotados). O cliente anônimo NÃO lê mais as
+     tabelas agendamentos/datas_bloqueadas diretamente. */
+  async function isDataBloqueada(d) {
+    try {
+      var r = await sb.rpc('dias_bloqueados');
+      if (r.error || !r.data) return null; // sem conexão ou RPC ausente: não bloqueia aqui
+      return r.data.some(function (row) { return row.data === d; });
+    } catch (e) { return null; }
+  }
   async function checkDate() {
     var d = val('f-data');
     var box = $('#disp-msg');
     F.dataDisponivel = true; F.aCombinar = false;
     if (d) F.data.data = d;
     if (!d) { if (box) box.innerHTML = ''; return; }
-    try {
-      var b = await sb.from('datas_bloqueadas').select('data,motivo').eq('data', d);
-      var a = await sb.from('agendamentos').select('id').eq('data', d);
-      if ((b.data && b.data.length) || (a.data && a.data.length)) {
-        F.dataDisponivel = false;
-        if (box) box.innerHTML = '<div class="alert warn"><strong>Essa data não está mais disponível.</strong> A Ray não tem mais vaga nesse dia. Escolha outra data ou marque “a combinar”.</div>' +
-          '<label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink)"><input type="checkbox" id="f-acombinar" style="width:auto"> Quero deixar a data <strong>&nbsp;a combinar</strong> com a Ray</label>';
-        var cb = $('#f-acombinar');
-        if (cb) cb.addEventListener('change', function () { F.aCombinar = cb.checked; });
-      } else if (box) {
-        box.innerHTML = '<div class="alert ok">Data disponível ✓</div>';
-      }
-    } catch (e) { /* sem conexão: deixa seguir, a Ray confirma depois */ }
+    var bloqueada = await isDataBloqueada(d);
+    if (bloqueada === null) return; // sem conexão: deixa seguir, a Ray confirma depois
+    if (bloqueada) {
+      F.dataDisponivel = false;
+      if (box) box.innerHTML = '<div class="alert warn"><strong>Essa data não está mais disponível.</strong> A Ray não tem mais vaga nesse dia. Escolha outra data ou marque “a combinar”.</div>' +
+        '<label style="display:flex;gap:8px;align-items:center;text-transform:none;letter-spacing:0;font-size:14px;color:var(--ink)"><input type="checkbox" id="f-acombinar" style="width:auto"> Quero deixar a data <strong>&nbsp;a combinar</strong> com a Ray</label>';
+      var cb = $('#f-acombinar');
+      if (cb) cb.addEventListener('change', function () { F.aCombinar = cb.checked; });
+    } else if (box) {
+      box.innerHTML = '<div class="alert ok">Data disponível ✓</div>';
+    }
   }
 
+  /* Anti-spam (cliente): mínimo de 60 s entre envios do mesmo navegador.
+     O limite de verdade é do servidor — a RPC limita a 5/hora por contato. */
+  var ULTIMO_ENVIO_KEY = 'ray_last_proposta_ts';
+  var INTERVALO_MIN_MS = 60000;
+  function ultimoEnvio() { try { return parseInt(localStorage.getItem(ULTIMO_ENVIO_KEY) || '0', 10) || 0; } catch (e) { return 0; } }
+  function registrarEnvio() { try { localStorage.setItem(ULTIMO_ENVIO_KEY, String(Date.now())); } catch (e) { /* sem localStorage: segue sem o intervalo */ } }
+
   async function sendProposta() {
+    if (F.enviando) return; // bloqueia duplo clique / duplo envio
     var btn = $('#send-proposta');
-    btn.disabled = true; btn.textContent = 'Enviando…';
     var d = F.data;
+    // Honeypot: se o campo invisível foi preenchido, é robô. Descarta o
+    // envio em silêncio (mostra a tela de sucesso para não denunciar o filtro).
+    if ((d.hp || val('f-honeypot'))) { showSuccessScreen(d); return; }
+    // LGPD: sem consentimento marcado, não envia.
+    if (!F.consentimento) {
+      msg($('#form-msg'), 'Marque a caixa de consentimento — “Concordo com o uso dos meus dados para orçamento” — para enviar.', 'warn');
+      return;
+    }
+    // Intervalo mínimo de 60 s entre envios do mesmo navegador.
+    var falta = INTERVALO_MIN_MS - (Date.now() - ultimoEnvio());
+    if (falta > 0) {
+      msg($('#form-msg'), 'Aguarde ' + Math.ceil(falta / 1000) + ' segundos antes de enviar outra proposta.', 'warn');
+      return;
+    }
+    F.enviando = true;
+    btn.disabled = true; btn.textContent = 'Enviando…';
     // Reconfere a disponibilidade no envio (a verificação do passo 2 é
     // assíncrona e a data pode ter sido bloqueada enquanto o cliente preenchia).
     if (d.data && !F.aCombinar) {
-      var chkB = await sb.from('datas_bloqueadas').select('data').eq('data', d.data);
-      var chkA = await sb.from('agendamentos').select('id').eq('data', d.data);
-      if ((chkB.data && chkB.data.length) || (chkA.data && chkA.data.length)) {
+      var bloqueada = await isDataBloqueada(d.data);
+      if (bloqueada) {
         msg($('#form-msg'), 'Essa data acabou de ficar indisponível. Volte e escolha outra data ou marque “a combinar”.', 'warn');
-        btn.disabled = false; btn.textContent = 'Enviar proposta'; return;
+        btn.disabled = false; btn.textContent = 'Enviar proposta'; F.enviando = false; return;
       }
     }
     var pkg = F.pacote != null ? PACKAGES[F.pacote] : null;
-    var payload = {
-      nome: d.nome, telefone: d.wpp, whatsapp: d.wpp, email: d.email || null,
-      servico: F.servico, tipo_evento: d.tipo || null,
-      data_evento: F.aCombinar ? null : (d.data || null),
-      horario: d.hora || null, horas: d.horas ? parseInt(d.horas, 10) : null,
-      local_evento: d.local || null, ambiente: d.ambiente || null, formato: d.formato || null,
-      observacoes: d.obs || null,
-      tipo_musica: d.musica || null, playlist_spotify: d.playlist || null,
-      tema: d.tema || null, precisa_roteiro: d.roteiro || null,
-      pacote: pkg ? pkg.videos : null, pacote_valor: pkg ? pkg.valor : null,
-      qtd_videos: d.qtd ? parseInt(d.qtd, 10) : null,
-      prazo_entrega: d.prazo || null,
-      precisa_brutos: d.brutos === 'Sim' ? true : (d.brutos === 'Não' ? false : null),
-      referencia_estilo: d.estilo || null, captacao_audio: d.audio || null, wifi_5g: d.wifi || null,
-      instagram_acesso: d.insta || null,
-      status: F.aCombinar ? 'a_combinar' : 'nova'
-    };
-    // Sem .select() aqui: o RLS não deixa o cliente anônimo LER propostas,
-    // e pedir o retorno da linha faria o INSERT falhar. Só o envio importa.
-    var r = await sb.from('propostas').insert(payload);
+    registrarEnvio();
+    // Criação via RPC criar_proposta: o servidor fixa pacote_valor (4=800,
+    // 8=1200, 12=1500), força status='nova', exige consentimento e limita
+    // a 5 envios/hora por contato. O cliente NÃO envia pacote_valor nem status.
+    var r = await sb.rpc('criar_proposta', {
+      p_nome: d.nome,
+      p_email: d.email || null,
+      p_telefone: d.wpp || null,
+      p_whatsapp: d.wpp || null,
+      p_servico: F.servico,
+      p_tipo_evento: d.tipo || null,
+      p_data_evento: F.aCombinar ? null : (d.data || null),
+      p_horario: d.hora || null,
+      p_horas: d.horas ? parseInt(d.horas, 10) : null,
+      p_local_evento: d.local || null,
+      p_ambiente: d.ambiente || null,
+      p_formato: d.formato || null,
+      p_observacoes: d.obs || null,
+      p_tipo_musica: d.musica || null,
+      p_playlist_spotify: d.playlist || null,
+      p_tema: d.tema || null,
+      p_precisa_roteiro: d.roteiro || null,
+      p_pacote: pkg ? pkg.videos : null,
+      p_qtd_videos: d.qtd ? parseInt(d.qtd, 10) : null,
+      p_prazo_entrega: d.prazo || null,
+      p_precisa_brutos: d.brutos === 'Sim' ? true : (d.brutos === 'Não' ? false : null),
+      p_referencia_estilo: d.estilo || null,
+      p_captacao_audio: d.audio || null,
+      p_wifi_5g: d.wifi || null,
+      p_instagram_acesso: d.insta || null,
+      p_respostas: { a_combinar: F.aCombinar },
+      p_consentimento: true
+    });
     if (r.error) {
-      msg($('#form-msg'), 'Não foi possível enviar agora. Tente novamente ou fale com a Ray no WhatsApp.', 'warn');
-      btn.disabled = false; btn.textContent = 'Enviar proposta'; return;
+      var m = String((r.error && r.error.message) || '').toLowerCase();
+      msg($('#form-msg'), (m.indexOf('limite') !== -1 || m.indexOf('hora') !== -1 || m.indexOf('muitas') !== -1)
+        ? 'Você já enviou várias propostas nesta hora. Aguarde um pouco e tente novamente, ou fale com a Ray no WhatsApp.'
+        : 'Não foi possível enviar agora. Tente novamente ou fale com a Ray no WhatsApp.', 'warn');
+      btn.disabled = false; btn.textContent = 'Enviar proposta'; F.enviando = false; return;
     }
-    var texto = 'Olá, Ray! Sou ' + payload.nome + ' e quero um orçamento de ' + (F.servico === 'videomaker' ? 'videomaker' : 'storymaker') +
-      ' para ' + (payload.tipo_evento || 'meu evento') + ' em ' + (payload.data_evento ? fmtDate(payload.data_evento) : 'data a combinar') + '.';
+    F.enviando = false;
+    showSuccessScreen(d);
+  }
+
+  function showSuccessScreen(d) {
+    var texto = 'Olá, Ray! Sou ' + (d.nome || '') + ' e quero um orçamento de ' + (F.servico === 'videomaker' ? 'videomaker' : 'storymaker') +
+      ' para ' + (d.tipo || 'meu evento') + ' em ' + ((F.aCombinar || !d.data) ? 'data a combinar' : fmtDate(d.data)) + '.';
     stepBody.innerHTML = '<h2>Proposta enviada!</h2><p style="margin:10px 0 20px">Obrigada! A Ray recebeu seu pedido e vai retornar no seu WhatsApp.</p>' +
       '<a class="btn" target="_blank" rel="noopener" href="https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(texto) + '">Falar com a Ray no WhatsApp</a>' +
-      '<div style="margin-top:14px"><button class="btn ghost" onclick="location.reload()">Fazer outro pedido</button></div>';
+      '<div style="margin-top:14px"><button class="btn ghost" id="again-proposta">Fazer outro pedido</button></div>';
     msg($('#form-msg'), '');
+    $('#again-proposta').addEventListener('click', function () { location.reload(); });
   }
 
   /* ================= LOGIN ================= */
@@ -370,7 +432,7 @@
         '<div class="stat"><div class="n">' + brl(recebido) + '</div><div class="l">Já recebido</div></div></div>' +
         '<div class="card" style="margin-top:16px"><h3>Datas bloqueadas — liberar ou bloquear por aqui</h3><p class="muted small" style="margin:6px 0 12px">Sem vaga: a data some do formulário do cliente. Liberar: a data volta a aparecer. Também dá para fazer isso no Calendário.</p>' +
         (bloqueadasFuturas.length ? bloqueadasFuturas.map(function (x) {
-          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)"><span><strong>' + fmtDate(x.data) + '</strong> <span class="muted small">· ' + esc(x.motivo || 'Sem vaga') + '</span></span><button class="btn small ghost" data-liberar="' + x.id + '">Liberar data</button></div>';
+          return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)"><span><strong>' + fmtDate(x.data) + '</strong> <span class="muted small">· ' + esc(x.motivo || 'Sem vaga') + '</span></span><button class="btn small ghost" data-liberar="' + esc(x.id) + '">Liberar data</button></div>';
         }).join('') : '<p class="muted small">Nenhuma data bloqueada no momento.</p>') +
         '<div style="display:flex;gap:10px;margin-top:14px;align-items:flex-end"><div class="field" style="flex:1;margin:0"><label>Bloquear um dia</label><input id="blk-data" type="date" min="' + hoje + '"></div><button class="btn small danger" id="blk-add" style="white-space:nowrap">Bloquear dia</button></div><div id="blk-msg" style="margin-top:10px"></div></div>' +
         '<div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost small" id="go-manual">+ Cadastrar cliente</button><button class="btn ghost small" id="go-cal">Ver calendário</button></div>' +
@@ -417,7 +479,7 @@
           return (!q || (x.nome || '').toLowerCase().indexOf(q) !== -1) && (!st || x.status === st);
         });
         $('#q-list').innerHTML = list.length ? list.map(function (x) {
-          return '<div class="list-item" data-kind="' + x._kind + '" data-id="' + x.id + '"><div class="top"><div><h3>' + esc(x.nome) + '</h3><p class="muted small">' + esc(x.servico || '') + ' · ' + esc(x.tipo_evento || '') + ' · ' + fmtDate(x.data_evento) + '</p><p class="small">' + esc(x.telefone || x.whatsapp || '') + '</p></div><span class="tag ' + esc(x.status || '') + '">' + esc(x.status || '') + '</span></div></div>';
+          return '<div class="list-item" data-kind="' + x._kind + '" data-id="' + esc(x.id) + '"><div class="top"><div><h3>' + esc(x.nome) + '</h3><p class="muted small">' + esc(x.servico || '') + ' · ' + esc(x.tipo_evento || '') + ' · ' + fmtDate(x.data_evento) + '</p><p class="small">' + esc(x.telefone || x.whatsapp || '') + '</p></div><span class="tag ' + esc(x.status || '') + '">' + esc(x.status || '') + '</span></div></div>';
         }).join('') : '<p class="muted">Nenhum cliente encontrado.</p>';
         $$('.list-item', $('#q-list')).forEach(function (el) {
           el.addEventListener('click', function () { openClient(el.dataset.kind, el.dataset.id); });
@@ -460,7 +522,7 @@
             : x._pay.key === 'pendente'
               ? '<span class="tag a_combinar">' + esc(x._pay.label) + '</span>'
               : '<span class="tag">Sem pagamento</span>';
-          return '<div class="list-item" data-kind="' + x._kind + '" data-id="' + x.id + '"><div class="top"><div><h3>' + esc(x.nome) + '</h3><p class="muted small">' + esc(x.servico || '') + ' · ' + esc(x.tipo_evento || '') + ' · ' + fmtDate(x.data_evento) + '</p><p class="small">' + esc(x.telefone || x.whatsapp || '') + '</p></div><div style="text-align:right"><span class="tag ' + esc(x.status || '') + '">' + esc(x.status || '') + '</span><div style="margin-top:6px">' + payTag + '</div></div></div></div>';
+          return '<div class="list-item" data-kind="' + x._kind + '" data-id="' + esc(x.id) + '"><div class="top"><div><h3>' + esc(x.nome) + '</h3><p class="muted small">' + esc(x.servico || '') + ' · ' + esc(x.tipo_evento || '') + ' · ' + fmtDate(x.data_evento) + '</p><p class="small">' + esc(x.telefone || x.whatsapp || '') + '</p></div><div style="text-align:right"><span class="tag ' + esc(x.status || '') + '">' + esc(x.status || '') + '</span><div style="margin-top:6px">' + payTag + '</div></div></div></div>';
         }).join('') : '<p class="muted">Nenhum cliente com esse filtro.</p>';
         $$('.list-item', $('#cli-list')).forEach(function (el) {
           el.addEventListener('click', function () { openClient(el.dataset.kind, el.dataset.id); });
@@ -485,7 +547,7 @@
         var evs = P.agendamentos.filter(function (x) { return x.data === iso; });
         var blk = P.bloqueadas.find(function (x) { return x.data === iso; });
         cells += '<div class="day' + (iso === todayISO() ? ' today' : '') + (blk ? ' blocked' : '') + '" data-date="' + iso + '">' + dnum +
-          evs.map(function (e) { return '<div class="ev" style="background:' + esc(e.cor || '#B4A18A') + '">' + esc(e.titulo) + '</div>'; }).join('') +
+          evs.map(function (e) { return '<div class="ev" style="background:' + safeColor(e.cor) + '">' + esc(e.titulo) + '</div>'; }).join('') +
           (blk ? '<div class="blk">Sem vaga</div>' : '') + '</div>';
       }
       body.innerHTML = '<h1>Calendário</h1><p class="sub">Clique em um dia para ver os eventos e marcar ou desmarcar “Sem vaga”. Datas marcadas ficam indisponíveis no formulário do cliente.</p>' +
@@ -581,7 +643,7 @@
     var blk = P.bloqueadas.find(function (x) { return x.data === iso; });
     var box = $('#cal-day');
     box.innerHTML = '<div class="card"><h3>' + fmtDate(iso) + '</h3>' +
-      (evs.length ? evs.map(function (e) { return '<p style="margin-top:8px"><span class="dot" style="background:' + esc(e.cor || '#B4A18A') + '"></span>' + esc(e.titulo) + (e.horario ? ' às ' + esc(e.horario) : '') + '</p>'; }).join('') : '<p class="muted small" style="margin-top:8px">Sem eventos neste dia.</p>') +
+      (evs.length ? evs.map(function (e) { return '<p style="margin-top:8px"><span class="dot" style="background:' + safeColor(e.cor) + '"></span>' + esc(e.titulo) + (e.horario ? ' às ' + esc(e.horario) : '') + '</p>'; }).join('') : '<p class="muted small" style="margin-top:8px">Sem eventos neste dia.</p>') +
       '<p style="margin-top:12px">' + (blk ? '<strong style="color:var(--red)">Sem vaga neste dia.</strong> ' + esc(blk.motivo || '') + ' A data está indisponível no formulário do cliente.' : 'Dia disponível para novos pedidos.') + '</p>' +
       '<div style="display:flex;gap:10px;margin-top:14px"><button class="btn small ' + (blk ? 'ghost' : 'danger') + '" id="toggle-block">' + (blk ? 'Liberar data' : 'Marcar Sem vaga') + '</button></div></div>';
     $('#toggle-block').addEventListener('click', async function () {
@@ -618,7 +680,7 @@
       '<div class="kv"><dt>E-mail</dt><dd>' + esc(x.email || '—') + '</dd></div>' +
       '<div class="kv"><dt>Pacote</dt><dd>' + (x.pacote ? x.pacote + ' vídeos · ' + brl(x.pacote_valor) : '—') + '</dd></div>' +
       '<div class="kv"><dt>Tema</dt><dd>' + esc(x.tema || '—') + '</dd></div>' +
-      '<div class="kv"><dt>Playlist</dt><dd>' + (x.playlist_spotify ? '<a href="' + esc(x.playlist_spotify) + '" target="_blank" rel="noopener">Abrir no Spotify</a>' : '—') + '</dd></div>' +
+      '<div class="kv"><dt>Playlist</dt><dd>' + (safeHttpUrl(x.playlist_spotify) ? '<a href="' + esc(x.playlist_spotify) + '" target="_blank" rel="noopener">Abrir no Spotify</a>' : esc(x.playlist_spotify || '—')) + '</dd></div>' +
       '<div class="kv"><dt>Observações</dt><dd>' + esc(x.observacoes || '—') + '</dd></div></dl>' +
       '<div class="paybox"><h3>Pagamento</h3>' +
       '<div class="paybar"><i style="width:' + pct + '%"></i></div><p class="small">' + pct + '% pago · Pendente: <strong>' + brl(pendente) + '</strong></p>' +
@@ -634,7 +696,11 @@
       '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">' +
       ((x.telefone || x.whatsapp) && waLink(x.telefone || x.whatsapp) ? '<a class="btn small" target="_blank" rel="noopener" href="' + waLink(x.telefone || x.whatsapp) + '">WhatsApp do cliente</a>' : '') +
       '<button class="btn small ghost" id="copy-resumo">Copiar resumo</button></div>' +
-      (kind === 'proposta' ? '<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn small" id="st-confirm">Confirmar</button><button class="btn small ghost" id="st-pend">Pendente</button><button class="btn small ghost" id="st-done">Concluir evento</button></div>' : '');
+      (kind === 'proposta' ? '<div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap"><button class="btn small" id="st-confirm">Confirmar</button><button class="btn small ghost" id="st-pend">Pendente</button><button class="btn small ghost" id="st-done">Concluir evento</button></div>' : '') +
+      // LGPD: exclusão/anonimização (RPC anonimizar_cliente, só autenticado).
+      // Só aparece para cadastros em "clientes": propostas avulsas do
+      // formulário não têm cadastro vinculado para anonimizar.
+      (kind === 'cliente' ? '<div style="margin-top:20px;padding-top:16px;border-top:1px solid var(--line)"><h3>Excluir cliente</h3><p class="small muted" style="margin:6px 0 10px">Remove permanentemente os dados pessoais deste cliente (nome, e-mail, telefone e WhatsApp) e apaga os pagamentos vinculados. Não dá para desfazer.</p><button class="btn small danger" id="anon-cliente">Excluir / anonimizar cliente</button><div id="anon-msg" style="margin-top:10px"></div></div>' : '');
     $('#modal-back').classList.remove('hidden');
     $('#pay-close').addEventListener('click', closeModal);
     // onclick (não addEventListener): o popup reabre várias vezes e o listener
@@ -683,6 +749,21 @@
     var sd = $('#st-done');
     if (sd) sd.addEventListener('click', async function () {
       await sb.from('propostas').update({ status: 'concluida' }).eq('id', id);
+      await loadPanel(); closeModal(); renderPanel();
+    });
+    // Excluir / anonimizar cliente (LGPD): confirmação em dois passos.
+    // 1º clique arma o botão; 2º clique chama a RPC e atualiza a lista.
+    var an = $('#anon-cliente');
+    if (an) an.addEventListener('click', async function () {
+      if (!an.dataset.armed) {
+        an.dataset.armed = '1';
+        an.textContent = 'Confirmar exclusão permanente — clique de novo';
+        setTimeout(function () { if (an.isConnected) { delete an.dataset.armed; an.textContent = 'Excluir / anonimizar cliente'; } }, 10000);
+        return;
+      }
+      an.disabled = true; an.textContent = 'Excluindo…';
+      var rr = await sb.rpc('anonimizar_cliente', { p_cliente_id: id });
+      if (rr.error) { msg($('#anon-msg'), 'Não foi possível excluir: ' + esc(rr.error.message), 'warn'); an.disabled = false; delete an.dataset.armed; an.textContent = 'Excluir / anonimizar cliente'; return; }
       await loadPanel(); closeModal(); renderPanel();
     });
     var cp = $('#copy-resumo');
