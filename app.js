@@ -1,14 +1,15 @@
 /* CRM Ray Caliope — GitHub Pages + Supabase
    Form público (4 passos) + painel da Ray (login Supabase Auth).
-   - Convites: a Ray cadastra um e-mail em Ajustes > Equipe; o sistema cria o
-     usuário no Auth e envia um e-mail para a pessoa gerar a própria senha.
+   - Contato (WhatsApp/Instagram): editável em Ajustes; salvo neste navegador
+     (localStorage). Para valer em todos os aparelhos, atualizar config.js.
    - Datas bloqueadas: quando a Ray marca "Sem vaga" no calendário, a data
      fica indisponível no formulário do cliente (verificação ao escolher a data). */
 (function () {
   'use strict';
   var CFG = window.RAY_CONFIG || {};
   var sb = window.supabase.createClient(CFG.SUPABASE_URL, CFG.SUPABASE_ANON_KEY);
-  var WHATSAPP = CFG.WHATSAPP || '5585991287756';
+  var WHATSAPP = localStorage.getItem('ray_wpp') || CFG.WHATSAPP || '5585991287756';
+  var INSTAGRAM = localStorage.getItem('ray_ig') || CFG.INSTAGRAM || 'https://www.instagram.com/raystorymakerr/';
   var PACKAGES = [
     { videos: 4, valor: 800 },
     { videos: 8, valor: 1200 },
@@ -31,6 +32,24 @@
   function waLink(phone) { var d = String(phone || '').replace(/\D/g, ''); if (!d) return null; if (d.indexOf('55') !== 0) d = '55' + d; return 'https://wa.me/' + d; }
   function show(id) { ['view-form', 'view-login', 'view-panel'].forEach(function (v) { $('#' + v).classList.toggle('hidden', v !== id); }); window.scrollTo(0, 0); }
   function msg(el, text, kind) { if (!el) return; el.innerHTML = text ? '<div class="alert ' + (kind || '') + '">' + text + '</div>' : ''; }
+
+  /* Menu sanduíche (responsivo): logo à esquerda, hambúrguer à direita. */
+  (function () {
+    var btn = document.getElementById('btn-menu'), nav = document.getElementById('menu-links');
+    if (!btn || !nav) return;
+    btn.addEventListener('click', function () {
+      var open = nav.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.textContent = open ? '✕' : '☰';
+    });
+    nav.addEventListener('click', function (e) {
+      if (e.target.closest('a')) { nav.classList.remove('open'); btn.setAttribute('aria-expanded', 'false'); btn.textContent = '☰'; }
+    });
+    // Instagram editado em Ajustes vale também nos links do topo/rodapé.
+    if (INSTAGRAM) {
+      Array.prototype.forEach.call(document.querySelectorAll('a[href*="instagram.com/"]'), function (a) { a.href = INSTAGRAM; });
+    }
+  })();
 
   /* ================= FORMULÁRIO ================= */
   // CORREÇÃO CRÍTICA: os passos recriam o HTML a cada navegação. Sem salvar os
@@ -66,7 +85,7 @@
   function renderStep() {
     if (F.step === 1) {
       stepBody.innerHTML =
-        '<h2>O que você precisa?</h2><p class="muted" style="margin:6px 0 20px">Escolha o serviço para continuar.</p>' +
+        '<div class="step-head"><h2>O que você precisa?</h2><p class="muted" style="margin:6px 0 20px">Escolha o serviço para continuar.</p></div>' +
         '<div class="choice">' +
         '<div class="choice-card' + (F.servico === 'videomaker' ? ' sel' : '') + '" data-serv="videomaker"><div class="ic">▶</div><h3>Videomaker</h3><p>Vídeo profissional do seu evento, com roteiro e edição cinematográfica.</p></div>' +
         '<div class="choice-card' + (F.servico === 'storymaker' ? ' sel' : '') + '" data-serv="storymaker"><div class="ic">✦</div><h3>Storymaker</h3><p>Captação e edição em tempo real, durante o evento, para postar na hora.</p></div>' +
@@ -434,7 +453,7 @@
         (bloqueadasFuturas.length ? bloqueadasFuturas.map(function (x) {
           return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)"><span><strong>' + fmtDate(x.data) + '</strong> <span class="muted small">· ' + esc(x.motivo || 'Sem vaga') + '</span></span><button class="btn small ghost" data-liberar="' + esc(x.id) + '">Liberar data</button></div>';
         }).join('') : '<p class="muted small">Nenhuma data bloqueada no momento.</p>') +
-        '<div style="display:flex;gap:10px;margin-top:14px;align-items:flex-end"><div class="field" style="flex:1;margin:0"><label>Bloquear um dia</label><input id="blk-data" type="date" min="' + hoje + '"></div><button class="btn small danger" id="blk-add" style="white-space:nowrap">Bloquear dia</button></div><div id="blk-msg" style="margin-top:10px"></div></div>' +
+        '<div class="blk-row"><div class="field"><label>Bloquear um dia</label><input id="blk-data" type="date" min="' + hoje + '"></div><button class="btn small danger" id="blk-add" style="white-space:nowrap">Bloquear dia</button></div><div id="blk-msg" style="margin-top:10px"></div></div>' +
         '<div style="display:flex;gap:10px;margin-top:16px"><button class="btn ghost small" id="go-manual">+ Cadastrar cliente</button><button class="btn ghost small" id="go-cal">Ver calendário</button></div>' +
         '<h2 style="margin:28px 0 12px">Próximos 7 dias</h2>' +
         (semana.length ? semana.map(function (x) {
@@ -580,61 +599,26 @@
     }
 
     if (P.view === 'ajustes') {
-      body.innerHTML = '<h1>Ajustes</h1><p class="sub">WhatsApp, senha e acesso de outras pessoas ao painel.</p>' +
-        '<div class="card" style="margin-bottom:16px"><h3>Contato</h3><p style="margin-top:8px">WhatsApp: <strong>(85) 99128-7756</strong></p><p>Instagram: <a href="https://www.instagram.com/raystorymakerr/" target="_blank" rel="noopener">@raystorymakerr</a></p><p class="muted small">Para trocar o WhatsApp ou o Instagram, edite o arquivo config.js no repositório.</p></div>' +
+      body.innerHTML = '<h1>Ajustes</h1><p class="sub">WhatsApp, Instagram e senha.</p>' +
+        '<div class="card" style="margin-bottom:16px"><h3>Contato</h3><div class="field" style="margin-top:12px"><label>WhatsApp (só números, com DDD)</label><input id="cfg-wpp" type="tel" value="' + esc(WHATSAPP) + '" placeholder="5585991287756"></div><div class="field"><label>Instagram (link do perfil)</label><input id="cfg-ig" type="url" value="' + esc(INSTAGRAM) + '" placeholder="https://www.instagram.com/raystorymakerr/"></div><button class="btn small" id="cfg-save">Salvar contato</button><div id="cfg-msg" style="margin-top:12px"></div><p class="muted small" style="margin-top:10px">Salvo neste navegador. Para valer em todos os aparelhos, peça ao Felipe para atualizar o config.js no GitHub.</p></div>' +
         '<div class="card" style="margin-bottom:16px"><h3>Trocar minha senha</h3><form id="chg-form" style="margin-top:12px"><div class="field"><label>Nova senha</label><input id="chg-pass" type="password" required minlength="6"></div><button class="btn" type="submit">Salvar nova senha</button></form><div id="chg-msg" style="margin-top:12px"></div></div>' +
-        '<div class="card"><h3>Equipe — convidar outra pessoa para o painel</h3><p class="muted small" style="margin:6px 0 14px">Cadastre o e-mail da pessoa. Ela recebe um e-mail para confirmar a conta e gerar a própria senha — você não precisa criar senha para ela.</p>' +
-        '<div class="field"><label>Nome da pessoa</label><input id="inv-nome" type="text" placeholder="Ex: Ana Souza"></div>' +
-        '<div class="field"><label>E-mail *</label><input id="inv-email" type="email" placeholder="pessoa@email.com"></div>' +
-        '<button class="btn" id="inv-send">Enviar convite por e-mail</button><div id="inv-msg" style="margin-top:12px"></div>' +
-        '<h3 style="margin-top:24px">Convites enviados</h3><div id="inv-list" style="margin-top:10px">' +
         (P.convites.length ? P.convites.map(function (c) { return '<p class="small">' + esc(c.nome || '') + ' — ' + esc(c.email) + ' · <span class="tag">' + esc(c.status) + '</span></p>'; }).join('') : '<p class="muted small">Nenhum convite enviado ainda.</p>') + '</div></div>';
       $('#chg-form').addEventListener('submit', async function (e) {
         e.preventDefault();
         var r = await sb.auth.updateUser({ password: val('chg-pass') });
         msg($('#chg-msg'), r.error ? 'Não foi possível trocar: ' + esc(r.error.message) : 'Senha alterada.', r.error ? 'warn' : 'ok');
       });
-      $('#inv-send').addEventListener('click', invitePerson);
-    }
-  }
-
-  /* Convidar: cria o usuário no Auth (senha temporária aleatória, que ninguém
-     usa) e envia o e-mail de recuperação para a pessoa gerar a própria senha. */
-  async function invitePerson() {
-    var nome = val('inv-nome'), email = val('inv-email');
-    if (!email) { msg($('#inv-msg'), 'Informe o e-mail da pessoa.', 'warn'); return; }
-    var btn = $('#inv-send'); btn.disabled = true; btn.textContent = 'Enviando…';
-    try {
-      var chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789', temp = '';
-      if (window.crypto && crypto.getRandomValues) {
-        temp = Array.from(crypto.getRandomValues(new Uint8Array(18))).map(function (b) { return chars[b % chars.length]; }).join('');
-      } else {
-        for (var i = 0; i < 18; i++) temp += chars[Math.floor(Math.random() * chars.length)];
-      }
-      var su = await sb.auth.signUp({ email: email, password: temp, options: { data: { nome: nome, papel: 'equipe' }, emailRedirectTo: location.origin + location.pathname } });
-      if (su.error) {
-        // O e-mail gratuito do Supabase tem limite de envios por hora. Sem um
-        // SMTP próprio, convites em sequência podem ser recusados.
-        if ((su.error.message || '').toLowerCase().indexOf('rate limit') !== -1) {
-          msg($('#inv-msg'), 'O Supabase atingiu o limite de e-mails desta hora. Aguarde um pouco e tente de novo, ou configure um SMTP próprio em Supabase → Settings → Auth → SMTP para não ter esse limite.', 'warn');
-        } else {
-          msg($('#inv-msg'), 'Não foi possível convidar: ' + esc(su.error.message), 'warn');
-        }
-        return;
-      }
-      var rec = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-      await sb.from('convites').insert({ nome: nome || null, email: email, status: 'convite_enviado', convidado_por: P.user ? P.user.email : null });
-      msg($('#inv-msg'), rec.error
-        ? 'Conta criada, mas o e-mail de senha não pôde ser enviado agora: ' + esc(rec.error.message) + '. Peça para a pessoa usar “Esqueci a senha” na tela de login.'
-        : 'Convite enviado para <strong>' + esc(email) + '</strong>. A pessoa vai receber um e-mail para confirmar a conta e gerar a própria senha.',
-        rec.error ? 'warn' : 'ok');
-      await loadPanel();
-      var list = $('#inv-list');
-      if (list) list.innerHTML = P.convites.map(function (c) { return '<p class="small">' + esc(c.nome || '') + ' — ' + esc(c.email) + ' · <span class="tag">' + esc(c.status) + '</span></p>'; }).join('');
-    } catch (e) {
-      msg($('#inv-msg'), 'Não foi possível convidar: ' + esc(e.message || 'erro inesperado'), 'warn');
-    } finally {
-      btn.disabled = false; btn.textContent = 'Enviar convite por e-mail';
+      $('#cfg-save').addEventListener('click', function () {
+        var w = val('cfg-wpp').replace(/\D/g, '');
+        var ig = val('cfg-ig');
+        if (w.length < 10 || w.length > 13) { msg($('#cfg-msg'), 'Informe o WhatsApp só com números, com DDD (ex: 5585991287756).', 'warn'); return; }
+        if (!/^https?:\/\/(www\.)?instagram\.com\//i.test(ig)) { msg($('#cfg-msg'), 'Informe o link completo do Instagram (https://www.instagram.com/...).', 'warn'); return; }
+        localStorage.setItem('ray_wpp', w);
+        localStorage.setItem('ray_ig', ig);
+        WHATSAPP = w; INSTAGRAM = ig;
+        Array.prototype.forEach.call(document.querySelectorAll('a[href*="instagram.com/"]'), function (a) { a.href = ig; });
+        msg($('#cfg-msg'), 'Contato salvo. O botão de WhatsApp do storymaker e os links do Instagram já usam os novos dados neste navegador.', 'ok');
+      });
     }
   }
 
