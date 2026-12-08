@@ -23,6 +23,10 @@ CRM para Ray Caliope, videomaker e storymaker.
   planilha), busca e filtro por status nas solicitações, botão de WhatsApp
   direto para o cliente, botão "Copiar resumo" do pedido (substituindo o Word)
   e status simples Nova → Confirmada → Concluída.
+- **Página de Clientes:** todos os clientes cadastrados (formulário + manual),
+  com busca por nome/telefone/evento e filtros: Todos, Ativos, Inativos,
+  Pagamentos pendentes, Pagamentos completos, Sem pagamento, Videomaker,
+  Storymaker e Data a combinar — cada filtro mostra a quantidade.
 - **Equipe:** em Ajustes > Equipe, a Ray cadastra um e-mail e a pessoa recebe
   um e-mail para confirmar a conta e gerar a própria senha.
 - **Banco de dados:** Supabase (projeto `raycaliope`, região São Paulo).
