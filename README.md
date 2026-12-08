@@ -15,7 +15,14 @@ CRM para Ray Caliope, videomaker e storymaker.
 - **Datas bloqueadas:** quando a Ray marca "Sem vaga" no calendário, a data
   fica indisponível no formulário do cliente. Quando um dia chega a
   **4 agendamentos**, a data é bloqueada automaticamente e aparece um alerta
-  de "Datas lotadas" na tela inicial do painel.
+  de "Datas lotadas" na tela inicial do painel. A Ray pode **liberar ou
+  bloquear um dia pela tela inicial e pelo calendário** — os dois caminhos
+  fazem a mesma coisa, sem confusão.
+- **Dia a dia da Ray (trabalha sozinha):** tela inicial com novas solicitações,
+  próximos 7 dias, quanto falta receber e quanto já recebeu (substituindo a
+  planilha), busca e filtro por status nas solicitações, botão de WhatsApp
+  direto para o cliente, botão "Copiar resumo" do pedido (substituindo o Word)
+  e status simples Nova → Confirmada → Concluída.
 - **Equipe:** em Ajustes > Equipe, a Ray cadastra um e-mail e a pessoa recebe
   um e-mail para confirmar a conta e gerar a própria senha.
 - **Banco de dados:** Supabase (projeto `raycaliope`, região São Paulo).
@@ -34,3 +41,14 @@ Na primeira vez, ative o Pages em **Settings > Pages > Build and deployment
 A conta da Ray é criada no Supabase Auth (Authentication > Users), com
 e-mail e senha definidos por ela. Outras pessoas entram por convite, em
 Ajustes > Equipe no próprio painel.
+
+> Atenção: o e-mail gratuito do Supabase tem limite de envios por hora. Se
+> um convite falhar com "email rate limit exceeded", aguarde uma hora ou
+> configure um SMTP próprio em Supabase → Settings → Auth → SMTP.
+
+## Ativar o site (GitHub Pages)
+
+Em **Settings > Pages > Build and deployment > Source**, escolha
+**Deploy from a branch**, branch `main`, pasta `/ (root)`. O site passa a
+responder em https://ofelipedesigner.github.io/raycaliope/ em poucos minutos.
+
