@@ -133,10 +133,12 @@ footer.site .ig{margin-top:8px}
 .paybar i{display:block;height:100%;background:var(--taupe)}
 @media (max-width:760px){
   .choice,.packages,.grid2,.grid3{grid-template-columns:1fr}
-  .sidebar{width:100%;height:auto;position:static;flex-direction:row;flex-wrap:wrap}
-  .sidebar img{margin-bottom:0}
-  .sidebar button{width:auto}
-  .sidebar .spacer,.sidebar .who{display:none}
+  .sidebar{width:100%;height:auto;position:static;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px}
+  .sidebar img{margin-bottom:0;grid-column:1;grid-row:1}
+  .panel-hamburger{grid-column:2;grid-row:1;justify-self:end}
+  .sidebar button[data-view],.sidebar #btn-sair,.sidebar .who,.sidebar .spacer{display:none}
+  .sidebar.panel-open button[data-view],.sidebar.panel-open #btn-sair{display:flex;width:100%;grid-column:1/-1}
+  .sidebar.panel-open .who{display:block;grid-column:1/-1}
   .panel{flex-direction:column}
   .main{padding:20px}
   .topbar{padding:12px 16px;position:sticky}
