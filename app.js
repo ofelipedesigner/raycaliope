@@ -51,6 +51,26 @@
     }
   })();
 
+  /* Menu sanduíche do PAINEL (responsivo): logo à esquerda, hambúrguer à direita.
+     Antes não existia botão nenhum no painel: no celular os botões do menu
+     só quebravam em linha. Agora o menu fica fechado e abre no ☰. */
+  (function () {
+    var btn = document.getElementById('btn-menu-panel'), sidebar = document.getElementById('panel-sidebar');
+    if (!btn || !sidebar) return;
+    btn.addEventListener('click', function () {
+      var open = sidebar.classList.toggle('panel-open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      btn.textContent = open ? '✕' : '☰';
+    });
+    sidebar.addEventListener('click', function (e) {
+      if (e.target.closest('button[data-view], #btn-sair')) {
+        sidebar.classList.remove('panel-open');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.textContent = '☰';
+      }
+    });
+  })();
+
   /* ================= FORMULÁRIO ================= */
   // CORREÇÃO CRÍTICA: os passos recriam o HTML a cada navegação. Sem salvar os
   // dados em F.data, tudo que o cliente digitou sumia ao avançar/voltar e o
